@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام المخزن المشترك</title>
+  <style>
+    :root {
+      --bg: #f4f7f5;
+      --card: #ffffff;
+      --ink: #13221a;
+      --muted: #5e7267;
+      --primary: #198754;
+      --primary-dark: #12663f;
+      --danger: #c92a2a;
+      --warn: #d97706;
+      --border: #dce6e0;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--ink); padding-bottom: 84px; }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: var(--card); border-bottom: 1px solid var(--border);
+      padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .status {
+      font-size: 12px; padding: 5px 10px; border-radius: 999px; font-weight: 700;
+      background: #fff3cd; color: #7c4a03; border: 1px solid #f3d078;
+    }
+    .status.ok { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+    main { max-width: 960px; margin: 0 auto; padding: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    @media (min-width: 700px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,.03);
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 20px; font-weight: 800; margin-top: 4px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    input, select, button {
+      border-radius: 10px; border: 1px solid var(--border); padding: 10px 12px; font-size: 14px; background: #fff; color: var(--ink);
+    }
+    input, select { flex: 1; min-width: 140px; }
+    button { cursor: pointer; font-weight: 700; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-danger { background: #fff5f5; color: var(--danger); border-color: #ffc9c9; }
+    .item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px; border-bottom: 1px solid var(--border);
+    }
+    .item:last-child { border-bottom: none; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; display: inline-block; margin-top: 4px; }
+    .badge.low { background: #fee2e2; color: #991b1b; }
+    .badge.exp { background: #fef3c7; color: #92400e; }
+    .qty-box { display: flex; align-items: center; gap: 6px; }
+    .qty-btn { width: 34px; height: 34px; padding: 0; font-size: 18px; line-height: 1; }
+    nav.bottom {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+      background: var(--card); border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(4, 1fr);
+    }
+    nav.bottom button {
+      border: none; border-radius: 0; background: transparent; padding: 12px 6px; font-size: 12px; color: var(--muted);
+    }
+    nav.bottom button.active { color: var(--primary); background: #eefaf3; }
+    .hidden { display: none; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal { width: 100%; max-width: 520px; max-height: 90vh; overflow: auto; background: var(--card); border-radius: 16px; padding: 16px; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select { width: 100%; }
+    .log-line { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .log-line:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>مخزن مشترك</strong>
+      <div id="partyLabel" style="font-size:12px;color:var(--muted)">الطرف: غير محدد</div>
+    </div>
+    <div id="connStatus" class="status">محلي / غير متصل</div>
+  </header>
+
+  <main>
+    <!-- الرئيسية -->
+    <section id="tab-home">
+      <div class="grid">
+        <div class="card"><div class="kpi-label">إجمالي المواد</div><div id="kpiCount" class="kpi-val">0</div></div>
+        <div class="card"><div class="kpi-label">إجمالي القيمة</div><div id="kpiValue" class="kpi-val">0</div></div>
+        <div class="card"><div class="kpi-label">مخزون منخفض</div><div id="kpiLow" class="kpi-val" style="color:var(--danger)">0</div></div>
+        <div class="card"><div class="kpi-label">قرب الانتهاء</div><div id="kpiExp" class="kpi-val" style="color:var(--warn)">0</div></div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 10px">مواد تحتاج متابعة</h3>
+        <div id="urgentList"></div>
+      </div>
+    </section>
+
+    <!-- المخزن -->
+    <section id="tab-inv" class="hidden">
+      <div class="row">
+        <input id="searchInput" placeholder="ابحث عن مادة أو مورد..." />
+        <select id="catFilter">
+          <option value="">كل الأقسام</option>
+          <option value="خضار وفواكه">خضار وفواكه</option>
+          <option value="ألبان ومبردات">ألبان ومبردات</option>
+          <option value="مواد جافة">مواد جافة</option>
+          <option value="عام">عام</option>
+        </select>
+        <button class="btn-primary" onclick="openModal()">+ إضافة مادة</button>
+      </div>
+      <div class="card" id="itemsList"></div>
+    </section>
+
+    <!-- السجل -->
+    <section id="tab-logs" class="hidden">
+      <div class="card">
+        <h3 style="margin:0 0 10px">سجل الدخول والخروج المباشر</h3>
+        <div id="logsList"></div>
+      </div>
+    </section>
+
+    <!-- الإعدادات -->
+    <section id="tab-settings" class="hidden">
+      <div class="card" style="margin-bottom:12px">
+        <h3 style="margin:0 0 10px">هوية الطرف والمشاركة</h3>
+        <div class="field">
+          <label>اسمك / اسم جهازك (يظهر في السجل)</label>
+          <input id="cfgUser" placeholder="مثال: كرار - المخزن" />
+        </div>
+        <div class="row">
+          <button class="btn-primary" onclick="saveParty()">حفظ الاسم</button>
+          <button onclick="copyShareLink()">نسخ رابط المشاركة</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px">ربط Supabase (للمزامنة بين الطرفين)</h3>
+        <div class="field">
+          <label>Project URL</label>
+          <input id="cfgUrl" placeholder="https://xxxx.supabase.co" />
+        </div>
+        <div class="field">
+          <label>anon / public key</label>
+          <input id="cfgKey" placeholder="eyJhbGciOi..." />
+        </div>
+        <div class="row">
+          <button class="btn-primary" onclick="saveAndConnect()">حفظ وربط الآن</button>
+          <button class="btn-danger" onclick="clearConfig()">فصل الربط</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom">
+    <button class="active" data-tab="home" onclick="switchTab('home', this)">الرئيسية</button>
+    <button data-tab="inv" onclick="switchTab('inv', this)">المخزن</button>
+    <button data-tab="logs" onclick="switchTab('logs', this)">السجل</button>
+    <button data-tab="settings" onclick="switchTab('settings', this)">الإعدادات</button>
+  </nav>
+
+  <!-- نافذة إضافة / تعديل -->
+  <div id="modalBg" class="modal-bg">
+    <div class="modal">
+      <h3 id="modalTitle" style="margin:0 0 12px">إضافة مادة</h3>
+      <input type="hidden" id="editId" />
+      <div class="field"><label>اسم المادة</label><input id="fName" /></div>
+      <div class="field">
+        <label>القسم</label>
+        <select id="fCat">
+          <option value="خضار وفواكه">خضار وفواكه</option>
+          <option value="ألبان ومبردات">ألبان ومبردات</option>
+          <option value="مواد جافة">مواد جافة</option>
+          <option value="عام">عام</option>
+        </select>
+      </div>
+      <div class="field"><label>الكمية</label><input id="fQty" type="number" step="any" value="0" /></div>
+      <div class="field"><label>الوحدة</label><input id="fUnit" value="كجم" /></div>
+      <div class="field"><label>حد التنبيه المنخفض</label><input id="fMin" type="number" step="any" value="5" /></div>
+      <div class="field"><label>سعر الوحدة</label><input id="fPrice" type="number" step="any" value="0" /></div>
+      <div class="field"><label>أيام الصلاحية المتبقية</label><input id="fExp" type="number" value="14" /></div>
+      <div class="field"><label>المورد</label><input id="fSupplier" /></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn-primary" onclick="saveItem()">حفظ</button>
+        <button onclick="closeModal()">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    const LS_KEY = "shared_inv_cfg_v1";
+    const LOCAL_ITEMS_KEY = "shared_inv_items_v1";
+    const LOCAL_LOGS_KEY = "shared_inv_logs_v1";
+
+    let supabase = null;
+    let channel = null;
+    let items = [];
+    let logs = [];
+
+    function loadCfg() {
+      const params = new URLSearchParams(location.search);
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
+      const cfg = {
+        url: params.get("sb_url") || saved.url || "",
+        key: params.get("sb_key") || saved.key || "",
+        user: params.get("user") || saved.user || "الطرف الأول"
+      };
+      if (params.get("sb_url") && params.get("sb_key")) {
+        localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+      }
+      return cfg;
+    }
+
+    let cfg = loadCfg();
+
+    function setStatus(connected, text) {
+      const el = document.getElementById("connStatus");
+      el.textContent = text;
+      el.classList.toggle("ok", connected);
+      document.getElementById("partyLabel").textContent = "الطرف: " + (cfg.user || "غير محدد");
+    }
+
+    function saveLocal() {
+      localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(items));
+      localStorage.setItem(LOCAL_LOGS_KEY, JSON.stringify(logs));
+    }
+
+    function loadLocal() {
+      items = JSON.parse(localStorage.getItem(LOCAL_ITEMS_KEY) || "[]");
+      logs = JSON.parse(localStorage.getItem(LOCAL_LOGS_KEY) || "[]");
+    }
+
+    async function connectSupabase() {
+      if (channel) {
+        await supabase?.removeChannel(channel);
+        channel = null;
+      }
+      if (!cfg.url || !cfg.key) {
+        supabase = null;
+        loadLocal();
+        setStatus(false, "محلي / اربط Supabase");
+        renderAll();
+        return;
+      }
+      try {
+        supabase = createClient(cfg.url, cfg.key);
+        await fetchAll();
+        channel = supabase.channel("inv-sync")
+          .on("postgres_changes", { event: "*", schema: "public", table: "inventory_items" }, fetchAll)
+          .on("postgres_changes", { event: "*", schema: "public", table: "inventory_logs" }, fetchAll)
+          .subscribe((status) => {
+            if (status === "SUBSCRIBED") setStatus(true, "متصل ومباشر");
+          });
+      } catch (e) {
+        setStatus(false, "خطأ اتصال");
+      }
+    }
+
+    async function fetchAll() {
+      if (!supabase) return;
+      const [iRes, lRes] = await Promise.all([
+        supabase.from("inventory_items").select("*").order("name", { ascending: true }),
+        supabase.from("inventory_logs").select("*").order("created_at", { ascending: false }).limit(50)
+      ]);
+      if (!iRes.error) items = iRes.data || [];
+      if (!lRes.error) logs = lRes.data || [];
+      saveLocal();
+      renderAll();
+    }
+
+    async function addLog(itemName, actionType, diff) {
+      const entry = {
+        item_name: itemName,
+        action_type: actionType,
+        quantity_change: diff,
+        user_name: cfg.user || "مستخدم",
+        created_at: new Date().toISOString()
+      };
+      if (supabase) {
+        await supabase.from("inventory_logs").insert(entry);
+      } else {
+        logs.unshift({ id: crypto.randomUUID(), ...entry });
+        saveLocal();
+        renderLogs();
+      }
+    }
+
+    window.adjustQty = async function(id, delta) {
+      const it = items.find(x => String(x.id) === String(id));
+      if (!it) return;
+      const nextQty = Math.max(0, Number(it.quantity || 0) + delta);
+      if (supabase) {
+        await supabase.from("inventory_items").update({ quantity: nextQty, updated_at: new Date().toISOString() }).eq("id", id);
+        await addLog(it.name, delta >= 0 ? "دخول" : "خروج", delta);
+        await fetchAll();
+      } else {
+        it.quantity = nextQty;
+        await addLog(it.name, delta >= 0 ? "دخول" : "خروج", delta);
+        saveLocal();
+        renderAll();
+      }
+    };
+
+    window.openModal = function(id = null) {
+      const it = id ? items.find(x => String(x.id) === String(id)) : null;
+      document.getElementById("modalTitle").textContent = it ? "تعديل مادة" : "إضافة مادة";
+      document.getElementById("editId").value = it ? it.id : "";
+      document.getElementById("fName").value = it?.name || "";
+      document.getElementById("fCat").value = it?.category || "عام";
+      document.getElementById("fQty").value = it?.quantity ?? 0;
+      document.getElementById("fUnit").value = it?.unit || "كجم";
+      document.getElementById("fMin").value = it?.min_stock ?? 5;
+      document.getElementById("fPrice").value = it?.price ?? 0;
+      document.getElementById("fExp").value = it?.expiry_days ?? 14;
+      document.getElementById("fSupplier").value = it?.supplier || "";
+      document.getElementById("modalBg").classList.add("open");
+    };
+
+    window.closeModal = () => document.getElementById("modalBg").classList.remove("open");
+
+    window.saveItem = async function() {
+      const id = document.getElementById("editId").value;
+      const payload = {
+        name: document.getElementById("fName").value.trim(),
+        category: document.getElementById("fCat").value,
+        quantity: Number(document.getElementById("fQty").value || 0),
+        unit: document.getElementById("fUnit").value.trim() || "قطعة",
+        min_stock: Number(document.getElementById("fMin").value || 0),
+        price: Number(document.getElementById("fPrice").value || 0),
+        expiry_days: Number(document.getElementById("fExp").value || 30),
+        supplier: document.getElementById("fSupplier").value.trim(),
+        updated_at: new Date().toISOString()
+      };
+      if (!payload.name) return alert("اكتب اسم المادة");
+
+      if (supabase) {
+        if (id) {
+          await supabase.from("inventory_items").update(payload).eq("id", id);
+          await addLog(payload.name, "تعديل", payload.quantity);
+        } else {
+          await supabase.from("inventory_items").insert(payload);
+          await addLog(payload.name, "إضافة", payload.quantity);
+        }
+        await fetchAll();
+      } else {
+        if (id) {
+          const idx = items.findIndex(x => String(x.id) === String(id));
+          if (idx > -1) items[idx] = { ...items[idx], ...payload };
+        } else {
+          items.push({ id: crypto.randomUUID(), ...payload });
+        }
+        await addLog(payload.name, id ? "تعديل" : "إضافة", payload.quantity);
+        saveLocal();
+        renderAll();
+      }
+      closeModal();
+    };
+
+    window.switchTab = function(tab, btn) {
+      ["home", "inv", "logs", "settings"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      });
+      document.querySelectorAll("nav.bottom button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    };
+
+    window.saveParty = function() {
+      cfg.user = document.getElementById("cfgUser").value.trim() || "الطرف الأول";
+      localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+      setStatus(Boolean(supabase), supabase ? "متصل ومباشر" : "محلي / اربط Supabase");
+      alert("تم حفظ الاسم");
+    };
+
+    window.saveAndConnect = async function() {
+      cfg.url = document.getElementById("cfgUrl").value.trim();
+      cfg.key = document.getElementById("cfgKey").value.trim();
+      cfg.user = document.getElementById("cfgUser").value.trim() || cfg.user || "الطرف الأول";
+      localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+      await connectSupabase();
+      alert("تم حفظ بيانات الربط");
+    };
+
+    window.clearConfig = async function() {
+      localStorage.removeItem(LS_KEY);
+      cfg = { url: "", key: "", user: "الطرف الأول" };
+      document.getElementById("cfgUrl").value = "";
+      document.getElementById("cfgKey").value = "";
+      await connectSupabase();
+    };
+
+    window.copyShareLink = async function() {
+      const base = location.origin + location.pathname;
+      const u = new URL(base);
+      if (cfg.url) u.searchParams.set("sb_url", cfg.url);
+      if (cfg.key) u.searchParams.set("sb_key", cfg.key);
+      u.searchParams.set("user", "الطرف الثاني");
+      await navigator.clipboard?.writeText(u.toString());
+      alert("تم نسخ رابط المشاركة للطرف الثاني");
+    };
+
+    function renderAll() {
+      const totalVal = items.reduce((s, x) => s + Number(x.quantity || 0) * Number(x.price || 0), 0);
+      const lowItems = items.filter(x => Number(x.quantity || 0) <= Number(x.min_stock || 0));
+      const expItems = items.filter(x => Number(x.expiry_days ?? 999) <= 7);
+
+      document.getElementById("kpiCount").textContent = items.length;
+      document.getElementById("kpiValue").textContent = totalVal.toLocaleString();
+      document.getElementById("kpiLow").textContent = lowItems.length;
+      document.getElementById("kpiExp").textContent = expItems.length;
+
+      const urgent = items.filter(x => Number(x.quantity || 0) <= Number(x.min_stock || 0) || Number(x.expiry_days ?? 999) <= 7);
+      document.getElementById("urgentList").innerHTML = urgent.length
+        ? urgent.map(x => `<div class="item"><div><strong>${x.name}</strong><div style="font-size:12px;color:var(--muted)">${x.quantity} ${x.unit} • صلاحية ${x.expiry_days} يوم</div></div><span class="badge low">متابعة</span></div>`).join("")
+        : `<div style="color:var(--muted);font-size:13px">لا توجد مواد حرجة حالياً.</div>`;
+
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const cat = document.getElementById("catFilter").value;
+      const filtered = items.filter(x =>
+        (!cat || x.category === cat) &&
+        (!q || (x.name || "").toLowerCase().includes(q) || (x.supplier || "").toLowerCase().includes(q))
+      );
+
+      document.getElementById("itemsList").innerHTML = filtered.length
+        ? filtered.map(x => {
+            const isLow = Number(x.quantity || 0) <= Number(x.min_stock || 0);
+            const isExp = Number(x.expiry_days ?? 999) <= 7;
+            return `
+              <div class="item">
+                <div onclick="openModal('${x.id}')" style="cursor:pointer;flex:1">
+                  <strong>${x.name}</strong>
+                  <div style="font-size:12px;color:var(--muted)">${x.category} • سعر ${Number(x.price || 0).toLocaleString()}</div>
+                  ${isLow ? `<span class="badge low">منخفض</span>` : ""}
+                  ${isExp ? `<span class="badge exp">قرب انتهاء</span>` : ""}
+                </div>
+                <div class="qty-box">
+                  <button class="qty-btn" onclick="adjustQty('${x.id}', -1)">-</button>
+                  <strong style="min-width:44px;text-align:center">${x.quantity} ${x.unit}</strong>
+                  <button class="qty-btn" onclick="adjustQty('${x.id}', 1)">+</button>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<div style="padding:14px;color:var(--muted)">لا توجد مواد مطابقة.</div>`;
+
+      renderLogs();
+    }
+
+    function renderLogs() {
+      document.getElementById("logsList").innerHTML = logs.length
+        ? logs.map(l => `<div class="log-line"><strong>${l.user_name || "مستخدم"}</strong> — ${l.action_type} <strong>${l.item_name}</strong> (${l.quantity_change > 0 ? "+" : ""}${l.quantity_change})</div>`).join("")
+        : `<div style="color:var(--muted);font-size:13px">لا توجد حركات مسجلة بعد.</div>`;
+    }
+
+    document.getElementById("cfgUrl").value = cfg.url;
+    document.getElementById("cfgKey").value = cfg.key;
+    document.getElementById("cfgUser").value = cfg.user;
+    document.getElementById("searchInput").addEventListener("input", renderAll);
+    document.getElementById("catFilter").addEventListener("change", renderAll);
+
+    connectSupabase();
+  </script>
+</body>
+</html>
